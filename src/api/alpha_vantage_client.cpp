@@ -1,12 +1,18 @@
 #include "api/alpha_vantage_client.hpp"
 
 #include <curl/curl.h>
+#include <chrono>
+#include <ctime>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <iomanip>
+#include <thread>
 
 namespace fincore {
+    // The free API tier rejects more than one request per second.
+    static constexpr std::chrono::milliseconds min_request_interval{1'200};
+
     //---libcurl write callback---
     //Called repeatedly by curl as data arrives;
     //Appends chunks to a std::string
@@ -83,7 +89,7 @@ namespace fincore {
             }
         }
 
-        //if its not in cache
+        //if its not in cache, or the entry is older than cache_ttl_
         return get_quote_fresh(symbol);
     }
 
@@ -110,7 +116,9 @@ namespace fincore {
         curl_easy_setopt(curl, CURLOPT_TIMEOUT,       10L); //10 seconds
         curl_easy_setopt(curl, CURLOPT_USERAGENT, "fincore/1.0");
 
+        std::this_thread::sleep_until(next_request_at_);
         CURLcode res = curl_easy_perform(curl);
+        next_request_at_ = std::chrono::steady_clock::now() + min_request_interval;
 
         long http_code = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
@@ -127,8 +135,8 @@ namespace fincore {
 
         //if alphavan returns HTTP 200 on API errors, we are going to check the body
         if (body.find("Error Message") != std::string::npos ||
-    body.find("\"Note\"")      != std::string::npos ||   // rate-limit note
-    body.find("\"Information\"") != std::string::npos)   // premium-only note
+            body.find("\"Note\"")      != std::string::npos ||   // rate-limit note
+            body.find("\"Information\"") != std::string::npos)   // premium-only note
         {
             std::cerr << "[AlphaVantage] API error for " << symbol << ": " << body << "\n";
             return {};
@@ -206,14 +214,14 @@ namespace fincore {
         if (extract_string(json, "\"07. latest trading day\": \"", date_str)) {
             std::tm tm{};
             std::istringstream ss(date_str);
-            ss >> std::setw(4) >> tm.tm_year;
-            if (!ss.fail()) {
-                tm.tm_hour = 0; tm.tm_min = 0; tm.tm_sec = 0;
-                std::time_t t = std::mktime(&tm);   // converts to local time (see note)
-                auto sys = std::chrono::system_clock::from_time_t(t);
-                q.timestamp = TimePoint{
-                    std::chrono::duration_cast<std::chrono::microseconds>(sys.time_since_epoch())
-                };
+            ss >> std::get_time(&tm, "%Y-%m-%d");
+            const std::chrono::year_month_day date{
+                std::chrono::year{tm.tm_year + 1900},
+                std::chrono::month{static_cast<unsigned>(tm.tm_mon + 1)},
+                std::chrono::day{static_cast<unsigned>(tm.tm_mday)}};
+            // An unreadable date leaves the timestamp unset.
+            if (!ss.fail() && date.ok()) {
+                q.timestamp = TimePoint{std::chrono::sys_days{date}};
             }
         }
 
@@ -226,10 +234,4 @@ namespace fincore {
         return q;
     }
 
-
-
-
-
-
-
-}
+} // namespace fincore

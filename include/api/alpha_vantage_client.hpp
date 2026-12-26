@@ -39,6 +39,8 @@ namespace fincore {
             std::chrono::seconds    cache_ttl_;
             bool                    last_was_cached_{false};
             FetchFunction           fetch_function_;
+            //Earliest moment the next HTTP request may be sent
+            std::chrono::steady_clock::time_point next_request_at_{};
 
             struct CacheEntry {
                 Quote quote;

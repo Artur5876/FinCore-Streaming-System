@@ -184,6 +184,40 @@ TEST(AlphaVantageClientTest, MissingOpenReturnsNullopt)
     EXPECT_FALSE(client.get_quote("IBM").has_value());
 }
 
+namespace {
+std::string quote_json_with_date(const std::string& date)
+{
+    return R"({"Global Quote": {"02. open": "101.00", "03. high": "105.75",)"
+           R"( "04. low": "99.50", "05. price": "104.50",)"
+           R"( "07. latest trading day": ")" + date + "\"}}";
+}
+} // namespace
+
+TEST(AlphaVantageClientTest, TradingDayBecomesMidnightUtc)
+{
+    using namespace std::chrono;
+    AlphaVantageClient client(
+        "test-key", seconds{60},
+        [](const Symbol&) { return quote_json_with_date("2026-07-14"); });
+
+    const auto quote = client.get_quote("IBM");
+    ASSERT_TRUE(quote.has_value());
+    EXPECT_EQ(quote->timestamp, TimePoint{sys_days{year{2026} / July / 14}});
+}
+
+TEST(AlphaVantageClientTest, InvalidTradingDayLeavesTimestampUnset)
+{
+    for (const std::string date : {"not-a-date", "2026-02-30", ""}) {
+        AlphaVantageClient client(
+            "test-key", std::chrono::seconds{60},
+            [&date](const Symbol&) { return quote_json_with_date(date); });
+
+        const auto quote = client.get_quote("IBM");
+        ASSERT_TRUE(quote.has_value()) << date;
+        EXPECT_EQ(quote->timestamp, TimePoint{}) << date;
+    }
+}
+
 TEST(AlphaVantageClientTest, InvalidRequiredNumberReturnsNullopt)
 {
     constexpr const char* json = R"json(

@@ -16,23 +16,22 @@ order-book snapshots to PostgreSQL.
 | Variable | Default | Meaning |
 |---|---|---|
 | `FINCORE_DB_HOST` | `127.0.0.1` | Database host |
-| `FINCORE_DB_PORT` | `5432` | Database port |
-| `FINCORE_DB_NAME` | `fincore` | Database name |
-| `FINCORE_DB_USER` | `fincore_app` | Login role |
-| `FINCORE_DB_PASSWORD` | empty | Login password |
+| `FINCORE_DB_PORT` | `5434` | Database port |
+| `FINCORE_DB_NAME` | `mydb` | Database name |
+| `FINCORE_DB_USER` | `StaticGhost` | Login role |
+| `FINCORE_DB_PASSWORD` | development password | Login password |
 | `FINCORE_DB_APPLICATION_NAME` | `fincore-cpp` | PostgreSQL session application name |
 | `FINCORE_DB_CONNECT_TIMEOUT` | `5` | Positive timeout in seconds |
 
 The timeout parser rejects empty-invalid, non-numeric, zero, and negative explicit values. The connection session is switched to UTC immediately after connecting.
 
-## Intended startup order
+Compose reads the same port, name, user, and password variables, so both sides stay aligned.
 
-1. Start a PostgreSQL;
-2. Create the `fincore` database or connect with sufficient privileges.
-3. Apply `migration/schema.sql`.
-4. Provide credentials through `FINCORE_DB_*` environment variables.
-5. Construct `ConnectionConfig`, then `PostgresMarketDataRepository`.
-6. Upsert referenced instruments and data sources before inserting time-series rows.
+## Startup
+
+1. Start PostgreSQL with `./scripts/run_docker.sh postgres`. A new volume gets `migration/schema.sql` automatically.
+2. For any other database, apply `migration/schema.sql` with `psql` and set `FINCORE_DB_*`.
+3. Run `./build/fincore_app`. It registers its symbols and the `ALPHA_VANTAGE` source before the first quote.
 
 The repository prepares its SQL statements during construction, so a missing table, column, or schema fails early.
 
@@ -47,6 +46,4 @@ The repository prepares its SQL statements during construction, so a missing tab
 
 ## Deployment notes
 
-The current Compose service uses `postgres:15-alpine`, which does not provide TimescaleDB by default, and mounts `docker/init.sql`, which is absent. Its database name and credentials also differ from the C++ defaults. Treat Compose as unfinished until these points and the items in [known gaps](known-gaps.md) are aligned.
-
-For production, inject secrets externally, restrict network exposure, use a TimescaleDB-compatible PostgreSQL image/version, and run versioned migrations through a deployment process rather than embedding default passwords in SQL.
+For production, inject secrets externally, restrict network exposure, and run versioned migrations through a deployment process rather than embedding default passwords in SQL.

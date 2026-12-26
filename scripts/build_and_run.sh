@@ -1,9 +1,6 @@
 #!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
 
 ./scripts/build.sh
-
-echo ""
-echo "Running the program..."
-echo "======================"
-
-./build/Financial-Core-Streaming-Project
+exec ./build/fincore_app "$@"

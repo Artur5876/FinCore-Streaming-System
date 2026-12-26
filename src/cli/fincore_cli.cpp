@@ -1,13 +1,13 @@
 #include "cli/fincore_cli.hpp"
 
 #include "domain/decimal.hpp"
-#include "cli/postgres_cli.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <iomanip>
+#include <iostream>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -43,6 +43,18 @@ domain::Timestamp domain_timestamp(TimePoint value) {
 std::int64_t elapsed_us(Clock::time_point started) {
     return std::chrono::duration_cast<std::chrono::microseconds>(
         Clock::now() - started).count();
+}
+
+// PostgreSQL is optional: a failed write is reported, never fatal to a fetch.
+template <typename Write>
+bool persist_safely(const char* what, Write&& write) {
+    try {
+        const persistence::InsertSummary result = write();
+        return result.inserted == 1 || result.duplicates() == 1;
+    } catch (const std::exception& error) {
+        std::cerr << "[PostgreSQL] " << what << " not stored: " << error.what() << '\n';
+        return false;
+    }
 }
 
 template <typename Redis>
@@ -135,32 +147,34 @@ CliServices make_cli_services(
     }
 
     services.persist_quote = [postgres](const Quote& quote) {
-        domain::Quote stored{
-            quote.symbol,
-            quote.source,
-            domain_timestamp(quote.timestamp),
-            decimal_from(quote.price),
-            decimal_from(quote.open),
-            decimal_from(quote.high),
-            decimal_from(quote.low),
-            decimal_from(quote.volume),
-            decimal_from(quote.change_pct)};
-        const auto result = postgres->insert_quotes({&stored, 1});
-        return result.inserted == 1 || result.duplicates() == 1;
+        return persist_safely("quote", [&] {
+            const domain::Quote stored{
+                quote.symbol,
+                quote.source,
+                domain_timestamp(quote.timestamp),
+                decimal_from(quote.price),
+                decimal_from(quote.open),
+                decimal_from(quote.high),
+                decimal_from(quote.low),
+                decimal_from(quote.volume),
+                decimal_from(quote.change_pct)};
+            return postgres->insert_quotes({&stored, 1});
+        });
     };
     services.persist_snapshot = [postgres](const OrderBookSnapshot& snapshot,
                                            const std::string& source) {
-        domain::OrderBookSnapshot stored{
-            snapshot.symbol,
-            source,
-            domain_timestamp(snapshot.snapshot_time),
-            decimal_from(snapshot.best_bid),
-            decimal_from(snapshot.best_ask),
-            decimal_from(snapshot.imbalance),
-            decimal_from(snapshot.total_bid_vol),
-            decimal_from(snapshot.total_ask_vol)};
-        const auto result = postgres->insert_order_book_snapshots({&stored, 1});
-        return result.inserted == 1 || result.duplicates() == 1;
+        return persist_safely("order-book snapshot", [&] {
+            const domain::OrderBookSnapshot stored{
+                snapshot.symbol,
+                source,
+                domain_timestamp(snapshot.snapshot_time),
+                decimal_from(snapshot.best_bid),
+                decimal_from(snapshot.best_ask),
+                decimal_from(snapshot.imbalance),
+                decimal_from(snapshot.total_bid_vol),
+                decimal_from(snapshot.total_ask_vol)};
+            return postgres->insert_order_book_snapshots({&stored, 1});
+        });
     };
     return services;
 }
@@ -268,7 +282,7 @@ void FinCoreCli::print_help() const {
     out_ << "Commands:\n"
          << "  help                              Show this help\n"
          << "  symbols                           Show configured symbols\n"
-         << "  fetch <SYMBOL|all>                API -> Redis -> OrderBook -> Redis\n"
+         << "  fetch <SYMBOL|all>                API -> Redis -> OrderBook -> Redis + PostgreSQL\n"
          << "  book <SYMBOL>                     Show current in-memory book snapshot\n"
          << "  lookup <SYMBOL> [COUNT]           Benchmark vector/map lookup in ns\n"
          << "  watch <SYMBOL|all> [COUNT] [MS]   Repeat a fetch operation\n"
@@ -379,7 +393,7 @@ void FinCoreCli::handle_lookup(const Args& args) const {
     for (std::size_t i = 0; i < count; ++i) {
         const auto found = std::find(symbols_.begin(), symbols_.end(), symbol);
         if (found != symbols_.end()) {
-            ++vector_hits;
+            vector_hits = vector_hits + 1;
         }
     }
     const auto vector_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -390,7 +404,7 @@ void FinCoreCli::handle_lookup(const Args& args) const {
     for (std::size_t i = 0; i < count; ++i) {
         const auto found = books_.find(symbol);
         if (found != books_.end()) {
-            ++map_hits;
+            map_hits = map_hits + 1;
         }
     }
     const auto map_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -602,7 +616,9 @@ bool FinCoreCli::fetch_symbol(const std::string& raw_symbol,
         const bool postgres_enabled = static_cast<bool>(services_.persist_quote) &&
                                       static_cast<bool>(services_.persist_snapshot);
         const bool postgres_quote_stored = !postgres_enabled || services_.persist_quote(quote);
-        const bool postgres_snapshot_stored = !postgres_enabled ||
+        // Without volume (e.g. a market holiday) the book is empty: nothing to store.
+        const bool snapshot_empty = !snapshot.is_valid();
+        const bool postgres_snapshot_stored = !postgres_enabled || snapshot_empty ||
             services_.persist_snapshot(snapshot, quote.source);
 
         metrics.success = metrics.redis_quote_stored
@@ -627,7 +643,8 @@ bool FinCoreCli::fetch_symbol(const std::string& raw_symbol,
              << " quote_postgres=" << (!postgres_enabled ? "disabled" :
                                            (postgres_quote_stored ? "ok" : "failed"))
              << " book_postgres=" << (!postgres_enabled ? "disabled" :
-                                          (postgres_snapshot_stored ? "ok" : "failed"))
+                                          (snapshot_empty ? "skipped-empty" :
+                                           (postgres_snapshot_stored ? "ok" : "failed")))
              << '\n';
 
         if (print_data) {
