@@ -121,6 +121,5 @@ maxmemory eviction policy`, `RPO RTO basics`.
 - Redis connection failure still stops application startup. That is reasonable
   while Redis is required for a successful pipeline; graceful cache bypass can
   be added later if Redis becomes optional.
-- The Redis unit test currently mirrors serialization in a fake implementation.
-  A small integration test against the Compose service would give stronger
-  confidence in TTLs and real Redis commands.
+- The Redis unit test mirrors serialization in a fake implementation;
+  `redis_client_integration_test` covers TTLs and real Redis commands.

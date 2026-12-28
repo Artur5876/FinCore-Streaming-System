@@ -18,12 +18,12 @@
 namespace fincore {
 namespace {
 
-constexpr std::string env_or(const char* name, const char* fallback) {
+std::string env_or(const char* name, const char* fallback) {
     const char* value = std::getenv(name);
     return value == nullptr || *value == '\0' ? fallback : value;
 }
 
-constexpr int redis_port() {
+int redis_port() {
     try {
         return std::stoi(env_or("REDIS_PORT", "6379"));
     } catch (const std::exception&) {
@@ -91,7 +91,7 @@ protected:
         return quote;
     }
 
-    constexpr Symbol symbol(const std::string& suffix) {
+    Symbol symbol(const std::string& suffix) {
         Symbol result = test_prefix_ + "_" + suffix;
         used_symbols_.push_back(result);
         return result;

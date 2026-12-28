@@ -4,11 +4,14 @@
 #include "storage/redis_client.hpp"
 #include "storage/persistance/postgres/postgres_market_data_repository.hpp"
 
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -19,6 +22,22 @@ namespace {
     std::string env_or(const char* name, std::string fallback) {
         const char* value = std::getenv(name);
         return value ? std::string{value} : std::move(fallback);
+    }
+
+    int env_int_or(const char* name, int fallback, int minimum, int maximum) {
+        const std::string text = env_or(name, "");
+        if (text.empty()) {
+            return fallback;
+        }
+        int value{};
+        const char* const last = text.data() + text.size();
+        const auto [end, error] = std::from_chars(text.data(), last, value);
+        if (error != std::errc{} || end != last || value < minimum || value > maximum) {
+            throw std::invalid_argument(
+                std::string{name} + " must be an integer between " +
+                std::to_string(minimum) + " and " + std::to_string(maximum));
+        }
+        return value;
     }
 
     int run_postgres_cli(int argc, char* argv[]) {
@@ -66,10 +85,20 @@ int main(int argc, char* argv[]) {
 
     const std::string av_api_key = env_or("AV_API_KEY", "demo");
     const std::string redis_host = env_or("REDIS_HOST", "127.0.0.1");
-    const int redis_port = std::stoi(env_or("REDIS_PORT", "6379"));
-    const int redis_quote_ttl = std::stoi(
-        env_or("REDIS_QUOTE_TTL_SECONDS", "60"));
-    const int poll_seconds = std::stoi(env_or("POLL_SECONDS", "60"));
+    int redis_port{};
+    int redis_quote_ttl{};
+    int poll_seconds{};
+    try {
+        redis_port = env_int_or("REDIS_PORT", 6379, 1, 65'535);
+        redis_quote_ttl = env_int_or("REDIS_QUOTE_TTL_SECONDS", 60, 1, 86'400);
+        poll_seconds = env_int_or("POLL_SECONDS", 60, 0, 86'400);
+        if (av_api_key.empty()) {
+            throw std::invalid_argument("AV_API_KEY must not be empty");
+        }
+    } catch (const std::invalid_argument& error) {
+        std::cerr << "[FinCore] Invalid configuration: " << error.what() << '\n';
+        return 2;
+    }
 
     std::vector<std::string> symbols{
         "AAPL",

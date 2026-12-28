@@ -144,6 +144,20 @@ namespace fincore
 
 
 
+        TEST(FinCoreCliTest, ZeroVolumeQuoteSkipsEmptySnapshotAndSucceeds)
+        {
+            FakeBackend backend;
+            backend.quote_handler = [](const Symbol& symbol) {
+                return std::optional<Quote>{make_quote(symbol, 100.0, 0)};
+            };
+            const std::string output = run_cli(backend, "fetch IBM\nexit\n");
+
+            EXPECT_EQ(backend.postgres_quote_calls, 1);
+            EXPECT_EQ(backend.postgres_snapshot_calls, 0);
+            EXPECT_NE(output.find("book_postgres=skipped-empty"), std::string::npos);
+            EXPECT_NE(output.find("IBM SUCCESS"), std::string::npos);
+        }
+
         TEST(FinCoreCliTest, PrintsStartupMessageAndExits)
         {
             FakeBackend backend;

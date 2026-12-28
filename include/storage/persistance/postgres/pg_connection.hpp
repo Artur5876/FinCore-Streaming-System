@@ -20,13 +20,14 @@ namespace fincore::persistence::postgres {
             std::string sql_state_;
     };
 
-    //Connection Config Data selection
+    // Defaults match the local development database in docker/docker-compose.yml.
+    // Override them with the FINCORE_DB_* environment variables.
     struct ConnectionConfig {
         std::string host{"127.0.0.1"};
-        std::string port{"6379"};
+        std::string port{"5434"};
         std::string database{"mydb"};
         std::string user{"StaticGhost"};
-        std::string password{"myStrongPasswd123"}; // will be configured doring runtime
+        std::string password{"myStrongPasswd123"}; // development only
         std::string application_name{"fincore-cpp"};
         int connect_timeout_seconds{5};
 

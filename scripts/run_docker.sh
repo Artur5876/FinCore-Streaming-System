@@ -1,12 +1,7 @@
 #!/bin/bash
+# Usage: run_docker.sh [SERVICE...]   (no service starts both postgres and redis)
+set -euo pipefail
+cd "$(dirname "$0")/.."
 
-cd docker
-docker-compose up -d
-
-echo ""
-echo "Services running:"
-echo "  • PostgreSQL: localhost:5432"
-echo "  • Redis: localhost:6379"
-echo "  • Dev container: docker-compose exec dev bash"
-echo ""
-echo "To enter dev container: docker-compose exec dev bash"
+docker compose -f docker/docker-compose.yml up -d --wait "$@"
+docker compose -f docker/docker-compose.yml ps

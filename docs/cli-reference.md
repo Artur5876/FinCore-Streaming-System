@@ -95,6 +95,14 @@ the low-latency quote/order-book cache and write the same quote plus derived
 snapshot to PostgreSQL for durable history. Startup upserts the configured
 symbols and the `ALPHA_VANTAGE` source before entering the prompt.
 
+Requests to Alpha Vantage are spaced 1.2 seconds apart to respect the free
+tier's limit of one per second, so `fetch all` takes a few seconds on a cache
+miss. The wait is included in the API latency metrics. The free tier also allows
+only 25 requests per day.
+
+When a quote has no volume, such as on a market holiday, the derived book is
+empty. Its PostgreSQL snapshot is skipped and shown as `skipped-empty`.
+
 A fetch is successful when its required Redis writes succeed and, when
 PostgreSQL is available, both PostgreSQL writes succeed. If PostgreSQL cannot
 initialize, it is reported as `disabled` and Redis/API operation continues.

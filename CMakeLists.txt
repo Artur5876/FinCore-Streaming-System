@@ -115,7 +115,6 @@ target_include_directories(process_metrics
 # alpha_vantage_client will need libcurl
 add_library(alpha_vantage_client STATIC
     src/api/alpha_vantage_client.cpp
-        #tests/unit/process_metrics_test.cpp
 )
 target_include_directories(alpha_vantage_client PUBLIC ${FINCORE_INCLUDE_DIR})
 target_link_libraries(alpha_vantage_client PUBLIC CURL::libcurl)
@@ -166,16 +165,6 @@ target_link_libraries(fincore_app
 )
 
 
-
-
-
-
-
-
-
-
-
-
 #Tests
 enable_testing()
 
@@ -202,7 +191,6 @@ target_link_libraries(domain_model_test
         GTest::gtest_main
 )
 gtest_discover_tests(domain_model_test)
-
 
 
 #test orderbook
@@ -298,17 +286,21 @@ gtest_discover_tests(redis_client_integration_test
     PROPERTIES LABELS integration
 )
 
+# PostgreSQL-backed integration tests. They skip when the database configured by
+# FINCORE_DB_* is unavailable or migration/schema.sql has not been applied.
+add_executable(postgres_repository_integration_test
+    tests/integration/postgres_repository_integration_test.cpp
+)
 
+target_link_libraries(postgres_repository_integration_test
+    PRIVATE
+        postgres_persistence
+        GTest::gtest_main
+)
 
-## test_redis_client --  pure logic (uses the self-contained stub in the file)
-#if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_redis_client.cpp")
-#    add_executable(test_redis_client test_redis_client.cpp)
-#    target_link_libraries(test_redis_client
-#        PRIVATE
-#            GTest::gtest_main
-#    )
-#    gtest_discover_tests(test_redis_client)
-#endif()
+gtest_discover_tests(postgres_repository_integration_test
+    PROPERTIES LABELS integration
+)
 
-#Run all tests:         cmake --build build && ctest --test-dir build -V
-#Run only order_book:   ctest --test-dir build -R test_order_book -V
+# Run all tests:       ctest --test-dir build -j --output-on-failure
+# Unit tests only:     ctest --test-dir build -j -LE integration

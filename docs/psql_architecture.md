@@ -1,5 +1,9 @@
 # Database Design Documentation - Fincore
 
+> **Not the current schema.** This is the earlier TimescaleDB design, kept for
+> reference. The implemented schema is described in
+> [postgresql-architecture](postgresql-architecture/README.md).
+
 ## Overview
 This document describes the PostgreSQL + TimescaleDB schema design for the Financial Core Streaming Project. The database stores real-time market data, order book snapshots, and technical indicators with a focus on scalability, performance, and maintainability.
 
